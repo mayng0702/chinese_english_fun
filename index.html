@@ -20,7 +20,7 @@ body{background:#FFF3D6;min-height:100vh;padding:12px;padding-bottom:100px}
 .word.done{opacity:0;pointer-events:none}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}
 @media(min-width:700px){.grid{grid-template-columns:repeat(4,1fr)}}
-.card{background:#fff;border-radius:18px;padding:14px 8px;text-align:center;box-shadow:0 2px 8px rgba(0,0,0,.06);border:3px dashed #EEE;min-height:110px;display:flex;flex-direction:column;align-items:center;justify-content:center;transition:.2s}
+.card{background:#fff;border-radius:18px;padding:14px 8px;text-align:center;box-shadow:0 2px 8px rgba(0,0,0,.06);border:3px dashed #EEE;min-height:110px;display:flex;flex-direction:column;align-items:center;justify-content:center;transition:.2s;cursor:pointer}
 .card .emoji{font-size:42px;line-height:1}
 .card .label{font-size:12px;color:#AAA;margin-top:6px}
 .card.over{background:#E8F9E8;border-color:#6BCB77;transform:scale(1.05)}
@@ -41,7 +41,7 @@ body{background:#FFF3D6;min-height:100vh;padding:12px;padding-bottom:100px}
 <div class="top"><b>🎮 拖一拖配對</b><span id="score">⭐ 0 / 44</span></div>
 
 <div class="tabs" id="tabs"></div>
-<p class="hint">👆 㩒住上面嘅字，拖落去下面啱嘅圖案度</p>
+<p class="hint">👆 㩒個字會讀出嚟，再拖去下面啱嘅圖案度</p>
 <div class="words" id="words"></div>
 <div class="grid" id="grid"></div>
 
@@ -91,74 +91,153 @@ const DATA = [
   {word:'W',pinyin:'Watermelon',emoji:'🍉'},{word:'X',pinyin:'Box',emoji:'📦'},
   {word:'Y',pinyin:'Yellow',emoji:'💛'},{word:'Z',pinyin:'Zoo',emoji:'🦓'}]},
 ];
-let catIdx=0, score=0, totalDone=0, dragWord=null, dragEl=null;
+let catIdx=0, totalDone=0, dragWord=null, dragEl=null;
 
-function renderTabs(){
-  document.getElementById('tabs').innerHTML = DATA.map((d,i)=>`<button class="${i===catIdx?'active':''}" onclick="goCat(${i})">${d.cat}</button>`).join('');
+/* ===== 讀音功能 ===== */
+function speak(text, lang='zh-HK'){
+  if(!('speechSynthesis' in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = lang;
+  u.rate = 0.85;
+  u.pitch = 1.1;
+  const voices = speechSynthesis.getVoices();
+  let voice = null;
+  if(lang === 'zh-HK'){
+    voice = voices.find(v => /zh[-_]HK/i.test(v.lang)) ||
+            voices.find(v => /cantonese|粵/i.test(v.name)) ||
+            voices.find(v => /^zh/i.test(v.lang));
+  } else {
+    voice = voices.find(v => /^en/i.test(v.lang));
+  }
+  if(voice) u.voice = voice;
+  speechSynthesis.speak(u);
 }
-function shuffle(a){return a.sort(()=>Math.random()-.5)}
+if('speechSynthesis' in window){
+  speechSynthesis.getVoices();
+  speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices();
+}
+function speakWord(word){
+  const item = DATA[catIdx].items.find(i => i.word === word);
+  if(!item) return;
+  if(/^[A-Z]$/.test(item.word)){
+    speak(item.word + '. ' + item.pinyin, 'en-US');
+  } else {
+    speak(item.word, 'zh-HK');
+  }
+}
+
+/* ===== 遊戲邏輯 ===== */
+function renderTabs(){
+  document.getElementById('tabs').innerHTML = DATA.map((d,i)=>
+    `<button class="${i===catIdx?'active':''}" onclick="goCat(${i})">${d.cat}</button>`
+  ).join('');
+}
+function shuffle(a){ return a.sort(()=>Math.random()-.5); }
+
 function render(){
   renderTabs();
+  dragWord = null; dragEl = null;
   const items = DATA[catIdx].items;
   const words = shuffle([...items]);
   const targets = shuffle([...items]);
-  document.getElementById('words').innerHTML = words.map(w=>`<div class="word" draggable="true" data-word="${w.word}">${w.word}<small>${w.pinyin}</small></div>`).join('');
-  document.getElementById('grid').innerHTML = targets.map(w=>`<div class="card" data-word="${w.word}"><div class="emoji">${w.emoji}</div><div class="label">拖個字嚟呢度</div></div>`).join('');
+  document.getElementById('words').innerHTML = words.map(w =>
+    `<div class="word" draggable="true" data-word="${w.word}">🔊 ${w.word}<small>${w.pinyin}</small></div>`
+  ).join('');
+  document.getElementById('grid').innerHTML = targets.map(w =>
+    `<div class="card" data-word="${w.word}"><div class="emoji">${w.emoji}</div><div class="label">拖個字嚟呢度</div></div>`
+  ).join('');
   document.getElementById('win').classList.remove('show');
   bindDrag();
 }
+
 function bindDrag(){
   document.querySelectorAll('.word').forEach(el=>{
-    el.addEventListener('dragstart', e=>{dragWord=el.dataset.word; dragEl=el; el.classList.add('dragging'); e.dataTransfer.setData('text/plain', dragWord);});
+    el.addEventListener('dragstart', e=>{
+      dragWord = el.dataset.word; dragEl = el;
+      el.classList.add('dragging');
+      e.dataTransfer.setData('text/plain', dragWord);
+      speakWord(dragWord);
+    });
     el.addEventListener('dragend', ()=>el.classList.remove('dragging'));
-    // Touch / 手機拖拽
-    el.addEventListener('touchstart', e=>{dragWord=el.dataset.word; dragEl=el;}, {passive:true});
+
+    el.addEventListener('touchstart', ()=>{
+      dragWord = el.dataset.word; dragEl = el;
+      speakWord(dragWord);
+    }, {passive:true});
+
     el.addEventListener('touchmove', e=>{
-      const t=e.touches[0]; const target=document.elementFromPoint(t.clientX,t.clientY);
-      const card=target?target.closest('.card'):null;
+      const t = e.touches[0];
+      const target = document.elementFromPoint(t.clientX, t.clientY);
+      const card = target ? target.closest('.card') : null;
       document.querySelectorAll('.card').forEach(c=>c.classList.remove('over'));
       if(card) card.classList.add('over');
     }, {passive:true});
+
     el.addEventListener('touchend', e=>{
-      const t=e.changedTouches[0]; const target=document.elementFromPoint(t.clientX,t.clientY);
-      const card=target?target.closest('.card'):null;
+      const t = e.changedTouches[0];
+      const target = document.elementFromPoint(t.clientX, t.clientY);
+      const card = target ? target.closest('.card') : null;
       if(card) checkDrop(card, dragWord, dragEl);
       document.querySelectorAll('.card').forEach(c=>c.classList.remove('over'));
     });
-  });
-  document.querySelectorAll('.card').forEach(card=>{
-    card.addEventListener('dragover', e=>{e.preventDefault(); card.classList.add('over');});
-    card.addEventListener('dragleave', ()=>card.classList.remove('over'));
-    card.addEventListener('drop', e=>{e.preventDefault(); card.classList.remove('over'); checkDrop(card, e.dataTransfer.getData('text/plain'), dragEl);});
-    card.addEventListener('click', ()=>{
-      // 唔識拖都玩到：先㩒字，再㩒圖
-      if(dragWord && dragEl){ checkDrop(card, dragWord, dragEl); dragWord=null; }
+
+    // 㩒字：讀音 + 選取，之後㩒圖案配對
+    el.addEventListener('click', ()=>{
+      dragWord = el.dataset.word; dragEl = el;
+      document.querySelectorAll('.word').forEach(w=>w.style.outline='');
+      el.style.outline = '3px solid #FF6B6B';
+      speakWord(dragWord);
     });
   });
-  document.querySelectorAll('.word').forEach(el=>{
-    el.addEventListener('click', ()=>{ dragWord=el.dataset.word; dragEl=el; document.querySelectorAll('.word').forEach(w=>w.style.outline=''); el.style.outline='3px solid #FF6B6B'; });
+
+  document.querySelectorAll('.card').forEach(card=>{
+    card.addEventListener('dragover', e=>{ e.preventDefault(); card.classList.add('over'); });
+    card.addEventListener('dragleave', ()=>card.classList.remove('over'));
+    card.addEventListener('drop', e=>{
+      e.preventDefault(); card.classList.remove('over');
+      checkDrop(card, e.dataTransfer.getData('text/plain'), dragEl);
+    });
+    card.addEventListener('click', ()=>{
+      if(dragWord && dragEl){
+        checkDrop(card, dragWord, dragEl);
+        dragWord = null; dragEl = null;
+      } else {
+        speakWord(card.dataset.word);
+      }
+    });
   });
 }
+
 function checkDrop(card, word, el){
   if(!card || card.dataset.done) return;
-  if(card.dataset.word===word){
-    card.classList.add('correct'); card.dataset.done='1';
+  if(card.dataset.word === word){
+    card.classList.add('correct');
+    card.dataset.done = '1';
     card.querySelector('.label').textContent = word + ' ✓ 啱晒！';
     if(el){ el.classList.add('done'); el.style.outline=''; }
-    score++; totalDone++;
-    document.getElementById('score').textContent = '⭐ '+totalDone+' / 44';
-    try{ new Audio('data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQQAAAAA').play(); }catch(e){}
-    if(document.querySelectorAll('.card[data-done]').length===DATA[catIdx].items.length){
-      setTimeout(()=>document.getElementById('win').classList.add('show'), 400);
+    totalDone++;
+    document.getElementById('score').textContent = '⭐ ' + totalDone + ' / 44';
+    speakWord(word);
+    if(document.querySelectorAll('.card[data-done]').length === DATA[catIdx].items.length){
+      setTimeout(()=>{
+        document.getElementById('win').classList.add('show');
+        speak('你好叻呀！配啱晒啦！', 'zh-HK');
+      }, 600);
     }
-  }else{
+  } else {
     card.style.animation='none'; card.offsetHeight; card.style.animation='bounce .3s';
-    card.querySelector('.label').textContent='❌ 唔啱，再試下！';
-    setTimeout(()=>{ if(!card.dataset.done) card.querySelector('.label').textContent='拖個字嚟呢度'; }, 800);
+    card.querySelector('.label').textContent = '❌ 唔啱，再試下！';
+    speak('唔啱，再試下', 'zh-HK');
+    setTimeout(()=>{
+      if(!card.dataset.done) card.querySelector('.label').textContent = '拖個字嚟呢度';
+    }, 800);
   }
 }
+
 function goCat(i){ catIdx=i; render(); window.scrollTo({top:0,behavior:'smooth'}); }
 function nextCat(){ catIdx=(catIdx+1)%DATA.length; render(); window.scrollTo({top:0,behavior:'smooth'}); }
+
 render();
 </script>
 </body>
